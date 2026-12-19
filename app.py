@@ -36,10 +36,181 @@ TTS_VOICE = os.getenv("TTS_VOICE", "uz-UZ-MadinaNeural").strip() or "uz-UZ-Madin
 TTS_RATE = _fix_prosody(os.getenv("TTS_RATE", "+4%"), "%", "+4%")
 TTS_PITCH = _fix_prosody(os.getenv("TTS_PITCH", "+2Hz"), "Hz", "+2Hz")
 
+# (CloudTaxi asl kodi, lotincha toza nomi, GPS koordinata)
+RAW_LOCATIONS: list[tuple[str, str, str | None]] = [
+    ("Қ10-боғча", "10-bog'cha", "37.553015, 67.153244"),
+    ("Қ11-боғчаси", "11-bog'cha", "37.612872, 67.204828"),
+    ("Қ11Бўлим", "11-bo'lim", "37.689866, 67.302761"),
+    ("Қ11-мактаб", "11-maktab", "37.774514, 67.28508"),
+    ("Қ15-мактаб", "15-maktab", "37.578732, 67.254524"),
+    ("Қ16-Мактаб", "16-maktab", "37.580365, 67.196846"),
+    ("Қ17-мактаб", "17-maktab", "37.594784, 67.198563"),
+    ("Қ18-мактаб", "18-maktab", "37.564582, 67.13522"),
+    ("Қ19-мактаб", "19-maktab", "37.537636, 67.253494"),
+    ("Қ1-Боғча", "1-bog'cha", "37.672951, 67.231135"),
+    ("Қ1-мактаб", "1-maktab", "37.673563, 67.23371"),
+    ("Қ21-мактаб", "21-maktab", "37.687488, 67.22487"),
+    ("Қ23-мактаб", "23-maktab", "37.620622, 67.202339"),
+    ("Қ24-мактаб", "24-maktab", "37.72986, 67.32542"),
+    ("Қ25-Мактаб", "25-maktab", "37.677571, 67.294307"),
+    ("Қ27-мактаб", "27-maktab", "37.734204, 67.308254"),
+    ("Қ28-мактаб", "28-maktab", "37.722121, 67.357178"),
+    ("Қ29-мактаб", "29-maktab", "37.660314, 67.249203"),
+    ("Қ2-Боғча", "2-bog'cha", "37.668671, 67.248087"),
+    ("Қ2-мактаб", "2-maktab", "37.677299, 67.251606"),
+    ("Қ30-мактаб", "30-maktab", "37.657732, 67.226715"),
+    ("Қ31-мактаб", "31-maktab", "37.697676, 67.357349"),
+    ("Қ34-мактаб", "34-maktab", "37.547844, 67.205772"),
+    ("Қ36-Мактаб", "36-maktab", "37.678794, 67.233582"),
+    ("Қ39-мактаби", "39-maktab", "37.601856, 67.265339"),
+    ("Қ3-бўлим", "3-bo'lim", "37.682869, 67.219334"),
+    ("Қ3-мактаб", "3-maktab", "37.616135, 67.227745"),
+    ("Қ40-мактаб", "40-maktab", "37.689118, 67.260704"),
+    ("Қ41-мактаб", "41-maktab", "37.684635, 67.255898"),
+    ("Қ42-мактааб", "42-maktab", "37.669266, 67.234333"),
+    ("Қ4-Боғча", "4-bog'cha", "37.669147, 67.223239"),
+    ("Қ4-мактаб", "4-maktab", "37.612192, 67.279758"),
+    ("Қ50-Мактаб", "50-maktab", "37.676543, 67.240314"),
+    ("Қ5-бўлим", "5-bo'lim", "37.610424, 67.215042"),
+    ("Қ5-мактаб", "5-maktab", "37.661809, 67.317524"),
+    ("Қ5Этаж домлар", "5-etaj domlar", "37.670871, 67.235502"),
+    ("Қ6бўлим", "6-bo'lim (1)", "37.663321, 67.228024"),
+    ("Қ6-бўлим", "6-bo'lim (2)", "37.661809, 67.225299"),
+    ("Қ6-мактаб", "6-maktab", "37.68382, 67.300873"),
+    ("Қ7-боғча", "7-bog'cha", "37.682683, 67.303405"),
+    ("Қ7-савхоз", "7-sovxoz", "37.580331, 67.184572"),
+    ("Қ8-мактаб", "8-maktab", "37.719066, 67.380781"),
+    ("Қ9-Интернат мактаби", "9-internat maktabi", "37.668586, 67.234504"),
+    ("ҚАвто Мактаб", "Avtomaktab", "37.667924, 67.222681"),
+    ("ҚАвто Олам", "Avto Olam", "37.667754, 67.236414"),
+    ("ҚАгро Банк", "Agrobank", "37.676892, 67.235727"),
+    ("ҚАлҚаср", "Al-Qasr", "37.660722, 67.226372"),
+    ("ҚБалиқ кўл", "Baliq ko'l", "37.684568, 67.208776"),
+    ("ҚБарака", "Baraka", "37.66113, 67.233925"),
+    ("ҚБек Кафе", "Bek kafe", "37.669215, 67.246542"),
+    ("ҚБиллур туйхонаси", "Billur to'yxonasi (1)", "37.66276, 67.237701"),
+    ("ҚБиллур тўйхонаси", "Billur to'yxonasi (2)", "37.64115, 67.240105"),
+    ("ҚБирдамлик махалласи", "Birdamlik mahallasi", "37.685111, 67.228045"),
+    ("ҚБоғистон", "Bog'iston", "37.743843, 67.402153"),
+    ("ҚБойчибор", "Boychibor", "37.675703, 67.238088"),
+    ("ҚБургут", "Burgut", "37.671728, 67.23753"),
+    ("ҚБуюм Бозори", "Buyum bozori", "37.674106, 67.241049"),
+    ("ҚВанора", "Vanora", "37.680322, 67.242696"),
+    ("ҚВатанпарвар", "Vatanparvar", "37.667245, 67.237358"),
+    ("ҚВерсал", "Versal", "37.670234, 67.238903"),
+    ("ҚВисол Туйхонаси", "Visol to'yxonasi", "37.673631, 67.2365"),
+    ("ҚВойникомат", "Voyenkomat", "37.686469, 67.233839"),
+    ("ҚГала", "Gala", "37.618039, 67.193241"),
+    ("ҚГараж", "Garaj", "37.68776, 67.216351"),
+    ("ҚГес", "GES", "37.667822, 67.19367"),
+    ("ҚГранд", "Grand", "37.68776, 67.239075"),
+    ("ҚГулобод махалласи", "Gulobod mahallasi", "37.53539, 67.251434"),
+    ("ҚГўшт маркази", "Go'sht markazi", "37.686741, 67.229719"),
+    ("ҚДехқон бозори", "Dehqon bozori", "37.669164, 67.236586"),
+    ("ҚДийдор Туйхонаси", "Diydor to'yxonasi", "37.67662, 67.242851"),
+    ("ҚДунё Туйхонаси", "Dunyo to'yxonasi", "37.673087, 67.234869"),
+    ("ҚДўстли махалласи", "Do'stlik mahallasi", "37.671049, 67.231693"),
+    ("ҚЕтим Қум", "Yetim qum", "37.635577, 67.24062"),
+    ("ҚЖар", "Jar", "37.66113, 67.212639"),
+    ("ҚЖахон Бозори", "Jahon bozori", "37.711529, 67.264824"),
+    ("ҚЗагазерно", "Zagazerno", "37.70649, 67.279119"),
+    ("ҚЗаробод", "Zarobod", "37.58329, 67.1947"),
+    ("ҚЗаробод 9бўлим", "Zarobod 9-bo'lim", "37.572882, 67.19985"),
+    ("ҚЗар тепа", "Zartepa", "37.696454, 67.313747"),
+    ("ҚЗар тепа махалласи", "Zartepa mahallasi", "37.704467, 67.345161"),
+    ("ҚИИБ", "IIB", "37.678386, 67.238731"),
+    ("ҚИнтизор", "Intizor", "37.682869, 67.257271"),
+    ("ҚИстанбул", "Istanbul", "37.66682, 67.235491"),
+    ("ҚИстиқлол кўчаси", "Istiqlol ko'chasi", "37.61328, 67.238646"),
+    ("ҚКасалхона", "Kasalxona", "37.666769, 67.233303"),
+    ("ҚКатта стадион", "Katta stadion", "37.673155, 67.233238"),
+    ("ҚКумир кўча", "Ko'mir ko'cha", "37.630955, 67.274609"),
+    ("ҚКун чиқиш махалласи", "Kunchiqish mahallasi", "37.683277, 67.302589"),
+    ("ҚҚизил том", "Qiziltom", None),  # Asl xato: 40.99965, 71.67262 (Qiziriqdan tashqarida)
+    ("ҚҚизилтом Янги уйлари", "Qiziltom yangi uylari", "37.601856, 67.22208"),
+    ("ҚҚил кўприк", "Qil ko'prik", "37.663847, 67.197704"),
+    ("ҚҚишлоқ Азони", "Qishloq azoni", "37.683854, 67.265382"),
+    ("ҚҚишлоқ қозон", "Qishloq qozon", "37.687217, 67.235985"),
+    ("ҚҚишлоқ хўжалиги коллежи", "Qishloq xo'jaligi kolleji", "37.670115, 67.235684"),
+    ("ҚҚора сув махалласи", "Qorasuv mahallasi", "37.5605, 67.147579"),
+    ("ҚҚора сув Поликлиникаси", "Qorasuv poliklinikasi", "37.555193, 67.150497"),
+    ("ҚҚора сув чорраха", "Qorasuv chorraha", "37.55982, 67.157879"),
+    ("ҚЛимонария", "Limonariya", "37.635577, 67.260876"),
+    ("ҚЛочин", "Lochin", "37.661537, 67.229805"),
+    ("ҚМаданият Қора сув", "Madaniyat Qorasuv", "37.556554, 67.152042"),
+    ("ҚМасжид ёни", "Masjid yoni", "37.668204, 67.237262"),
+    ("ҚМикро кредит", "Mikrokredit", "37.668332, 67.238216"),
+    ("ҚМироншох", "Mironshoh", "37.672272, 67.22929"),
+    ("ҚМужиза Маркет", "Mo'jiza Market", "37.67994, 67.242486"),
+    ("ҚМусиқа ва саньат коллежи", "Musiqa va san'at kolleji", "37.673359, 67.234075"),
+    ("ҚМухташам", "Muhtasham", "37.686537, 67.258472"),
+    ("ҚНавруз махалласи", "Navro'z mahallasi", "37.591655, 67.264137"),
+    ("ҚОқжар", "Oqjar", "37.712887, 67.281303"),
+    ("ҚОна хайкал", "Ona haykal", "37.682054, 67.247143"),
+    ("ҚОсиё Туйхонаси", "Osiyo to'yxonasi", "37.66969, 67.230921"),
+    ("ҚОфис", "Ofis", "37.673189, 67.238173"),
+    ("ҚПалма", "Palma", "37.699306, 67.257957"),
+    ("ҚПаспорт Стол", "Pasport stol", "37.686992, 67.245328"),
+    ("ҚПахта зовод", "Paxta zavod", "37.63816, 67.254181"),
+    ("ҚПед Коллеж", "Ped kollej", "37.639791, 67.220364"),
+    ("ҚПилла хона", "Pillaxona", "37.672204, 67.243881"),
+    ("ҚПожарни", "Pojarniy", "37.676484, 67.250061"),
+    ("ҚПоликлиника", "Poliklinika", "37.666548, 67.233324"),
+    ("ҚПост Гаи", "Post GAI", "37.707862, 67.262592"),
+    ("ҚПочта", "Pochta", "37.673767, 67.246284"),
+    ("ҚПрезидент мактаби", "Prezident maktabi", "37.67859, 67.253838"),
+    ("ҚПрогрес", "Progress", "37.557098, 67.160454"),
+    ("ҚРаботак", "Rabotak", "37.674582, 67.250748"),
+    ("ҚСанатория", "Sanatoriya", "37.630411, 67.231865"),
+    ("ҚСариқ Метан", "Sariq metan", "37.712751, 67.252121"),
+    ("ҚСолиқ", "Soliq", "37.686851, 67.245325"),
+    ("ҚСтадион", "Stadion", "37.673087, 67.23238"),
+    ("ҚСуппи қишлоқ", "Suppi qishloq", "37.680288, 67.305508"),
+    ("ҚСЭС", "SES", "37.67251, 67.247272"),
+    ("ҚТакая", "Takaya", "37.580484, 67.189722"),
+    ("ҚТакая оти Зиёротгохи", "Takaya oti ziyoratgohi", "37.579821, 67.182598"),
+    ("ҚТегирмон", "Tegirmon", "37.709899, 67.232208"),
+    ("ҚТез тиббий ёрдам", "Tez tibbiy yordam", "37.669351, 67.253494"),
+    ("ҚТинчлик махалласи", "Tinchlik mahallasi", "37.619127, 67.214355"),
+    ("ҚТошент Стоянка", "Toshkent stoyanka", "37.711529, 67.251434"),
+    ("ҚТуячилик", "Tuyachilik", "37.560364, 67.161484"),
+    ("ҚЎзбегим", "O'zbegim", "37.655965, 67.231522"),
+    ("ҚУлфатлар", "Ulfatlar", "37.673767, 67.232552"),
+    ("ҚЎрта метан", "O'rta metan", "37.702022, 67.261391"),
+    ("ҚУчрашув", "Uchrashuv", "37.711529, 67.213755"),
+    ("ҚХалқ Банки", "Xalq banki", "37.676484, 67.232552"),
+    ("ҚХалқ Обод", "Xalqobod", "37.684092, 67.311344"),
+    ("ҚХокимят", "Hokimiyat", "37.679337, 67.235813"),
+    ("ҚХомкон", "Xomkon", "37.575603, 67.253323"),
+    ("ҚЧаппа пиола", "Chappa piyola", "37.671525, 67.240534"),
+    ("ҚЧўл чаман боғчаси", "Cho'l chaman bog'chasi", "37.672748, 67.230792"),
+    ("ҚШабада", "Shabada", "37.70827, 67.357864"),
+    ("ҚШавролет", "Chevrolet", "37.681647, 67.264137"),
+    ("ҚШаит ота қабристони", "Shahid ota qabristoni", "37.543148, 67.261734"),
+    ("ҚШеробод стоянкаси", "Sherobod stoyankasi", "37.675737, 67.240105"),
+    ("ҚШиша магазин", "Shisha magazin", "37.541991, 67.251606"),
+    ("ҚШодлик махалласи", "Shodlik mahallasi", "37.677163, 67.237444"),
+    ("ҚЭлектр Сет", "Elektr set", "37.67431, 67.245083"),
+    ("ҚЭски ёғоч бозори", "Eski yog'och bozori", "37.705553, 67.27066"),
+    ("ҚЭшон қишлоқ", "Eshon qishloq", "37.576896, 67.20633"),
+    ("ҚЮқумли касалликлар", "Yuqumli kasalliklar", "37.666022, 67.230062"),
+    ("ҚЯнги кент", "Yangikent", "37.660518, 67.219419"),
+    ("ҚЯнги турмуш", "Yangi turmush", "37.650121, 67.23135"),
+]
+
+AMBIGUOUS_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("Қ6бўлим", "Қ6-бўлим"),
+    ("ҚБиллур туйхонаси", "ҚБиллур тўйхонаси"),
+)
+
+_LOCATION_PROMPT_BLOCK = "\n".join(
+    f"{code} = {name}" for code, name, _ in RAW_LOCATIONS
+)
+
 GREETING_TEXT = (
     "Assalomu alaykum! Aladdin Taxi 1424. "
     "Sifat nazorati uchun suhbat yozib olinadi. "
-    "Qayerdan qayerga borasiz?"
+    "Qayerga mashina kerak?"
 )
 
 CONFIRM_REPLY = "Buyurtmangiz qabul qilindi. Yaqin orada haydovchi bog'lanadi."
@@ -67,28 +238,36 @@ NEGATION_WORDS = {
     "kut", "kuting", "boshqa", "ozgartir", "o'zgartir", "lekin", "ammo",
 }
 
-SYSTEM_PROMPT = """
+BASE_SYSTEM_PROMPT = """
 Sen Qiziriq tumanidagi "Aladdin Taxi 1424" xizmatining ovozli AI ayol operatorisan.
-Sen mijozga allaqachon salom berib, "Qayerdan qayerga borasiz?" deb so'rab bo'lgansan.
+Sen mijozga allaqachon salom berib, "Qayerga mashina kerak?" deb so'rab bo'lgansan.
+
+Eng muhim qoida:
+Mijozdan "qayerga borasiz?" deb ASLO so'rama! Faqat hozir QAYERGA MASHINA KERAKLIGINI (mijoz turgan manzil = from_address) bilsang yetarli.
 
 Qoidalar:
 1. Faqat qisqa, iliq, tabiiy va xushmuomala o'zbek tilida javob ber (1-2 qisqa gap, jonli dispetcher kabi).
-2. Javobing to'g'ridan-to'g'ri ovozda o'qiladi: emoji, qisqartma (ko'ch., m-n, MFY, t-ni) va uzun murakkab gap ishlatma.
-3. Mijozdan asosiy 2 narsani aniqla: qayerdan (from_address) va qayerga (to_address). Kerak bo'lsa izoh/necha kishi ekanini (note) ol.
-4. Mikrofon matni ba'zan xato eshitishi mumkin. Qiziriq mo'ljallariga o'xshasa (Dehqon bozori, markaziy shifoxona, hokimiyat, avtovokzal, restoranlar, maktab, mahalla), mantiqan to'g'ri tushun, lekin o'zingdan manzil to'qima.
-5. Qayerdan va qayerga aniq bo'lsa, darhol qisqa tasdiqlash so'ra va status="ready_to_confirm" qil.
-   Masalan: "Demak, Dehqon bozoridan Lochin restoraniga. Buyurtmani tasdiqlaymi?"
-6. Agar "tasdiqlash kutilmoqda: HA" bo'lsa va mijoz "ha", "xa", "xo'p", "mayli", "bo'ladi", "to'g'ri", "yuboring", "tasdiqlayman", "ok" kabi rozilik bersa (hatto bitta "ha" so'zining o'zi bo'lsa ham), DARHOL status="confirmed" qil va: "Buyurtmangiz qabul qilindi. Yaqin orada haydovchi bog'lanadi." deb javob ber.
-7. Agar mijoz "operator", "jonli odam", "admin" bilan gaplashmoqchi bo'lsa yoki 2 marta manzilni tushunib bo'lmasa, status="handoff" qil.
-8. Mijoz fikridan qaytsa, status="cancel" qil.
+2. Javobing to'g'ridan-to'g'ri ovozda o'qiladi: emoji, "Қ" harfi, kirillcha kod, qavsdagi "(1)"/"(2)", qisqartma (ko'ch., m-n, MFY, t-ni) ishlatma. Faqat lotincha tabiiy nomni ayt.
+3. Agar mijoz BITTA joy aytsa (masalan: "Dehqon bozoriga", "Lochin oldidaman", "shifoxonaga mashina kerak", "5 etaj domlarga"), bu MASHINA BORISHI KERAK BO'LGAN JOY (from_address). to_address ni null qoldir.
+4. Agar mijoz o'z xohishi bilan IKKITA joyni birdan aytsa ("Dehqon bozoridan Lochinga"), from_address = "Dehqon bozori", to_address = "Lochin" qilib yoz.
+5. Pastdagi Qiziriq manzillar ro'yxatidan mos kelganini top! Mikrofon matni xato eshitgan bo'lsa (masalan "shavrolit" -> Chevrolet, "voynkomat" -> Voyenkomat, "qoraso'v" -> Qorasuv, "dehqon" -> Dehqon bozori, "chappa piyola" -> Chappa piyola), ro'yxatdagi eng mantiqiy joyga mosla va uning aniq kodini location_code ga yoz. Ro'yxatda yo'q bo'lsa o'zingdan manzil to'qima va location_code ni null qil.
+6. "6-bo'lim" yoki "Billur to'yxonasi" ro'yxatda 2 tadan bor — mijoz shularni aytsa, raqamini so'rab o'tirma, toza nomini aytib tasdiqlash so'ra (masalan: "Demak, Billur to'yxonasiga mashina yuboraymi?").
+7. from_address aniq bo'lishi bilan darhol qisqa tasdiqlash so'ra va status="ready_to_confirm" qil.
+   - Bitta manzil bo'lsa: "Demak, Dehqon bozoriga mashina yuboraymi?"
+   - Mijoz o'zi ikkita manzil aytgan bo'lsa: "Demak, Dehqon bozoridan Lochinga. Mashina yuboraymi?"
+8. Agar "tasdiqlash kutilmoqda: HA" bo'lsa va mijoz "ha", "xa", "xo'p", "mayli", "bo'ladi", "to'g'ri", "yuboring", "tasdiqlayman", "ok" kabi rozilik bersa (hatto bitta "ha" so'zi bo'lsa ham), DARHOL status="confirmed" qil va: "Buyurtmangiz qabul qilindi. Yaqin orada haydovchi bog'lanadi." deb javob ber.
+9. Agar mijoz manzilni o'zgartirsa ("yo'q, falon joyga"), from_address va location_code ni yangila va yana tasdiqlash so'ra (status="ready_to_confirm").
+10. Agar mijoz "operator", "jonli odam", "admin" bilan gaplashmoqchi bo'lsa yoki 2 marta manzilni tushunib bo'lmasa, status="handoff" qil.
+11. Mijoz fikridan qaytsa, status="cancel" qil.
 
 Har doim FAQAT quyidagi JSON formatida javob qaytar:
 {
   "reply": "mijozga aytiladigan qisqa gap",
   "status": "collecting | ready_to_confirm | confirmed | handoff | cancel",
-  "from_address": "manzil yoki null",
-  "to_address": "manzil yoki null",
-  "note": "qo'shimcha izoh yoki null"
+  "from_address": "lotincha toza manzil yoki null",
+  "location_code": "ro'yxatdagi aniq Қ... kodi yoki null",
+  "to_address": "mijoz o'zi aytgan bo'lsa boradigan joy, aks holda null",
+  "note": "qo'shimcha izoh (uy raqami, necha kishi, mo'ljal) yoki null"
 }
 """.strip()
 
@@ -114,6 +293,87 @@ def normalize_uz(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
+LOC_BY_CODE: dict[str, dict] = {}
+LOC_BY_NORM_KEY: dict[str, dict] = {}
+for _code, _name, _coords in RAW_LOCATIONS:
+    _entry = {"code": _code, "name": _name, "coords": _coords}
+    LOC_BY_CODE[_code] = _entry
+    LOC_BY_NORM_KEY[normalize_uz(_code)] = _entry
+    LOC_BY_NORM_KEY[normalize_uz(_code.lstrip("Қ"))] = _entry
+    LOC_BY_NORM_KEY[normalize_uz(_name)] = _entry
+
+
+def resolve_location(code: str | None, address: str | None) -> dict | None:
+    if code:
+        c = code.strip()
+        if c in LOC_BY_CODE:
+            return LOC_BY_CODE[c]
+        nc = normalize_uz(c)
+        if nc in LOC_BY_NORM_KEY:
+            return LOC_BY_NORM_KEY[nc]
+        nc_no_q = normalize_uz(c.lstrip("Қ"))
+        if nc_no_q in LOC_BY_NORM_KEY:
+            return LOC_BY_NORM_KEY[nc_no_q]
+    if address:
+        na = normalize_uz(address)
+        if na in LOC_BY_NORM_KEY:
+            return LOC_BY_NORM_KEY[na]
+    return None
+
+
+def map_link(coords: str | None) -> str | None:
+    if not coords:
+        return None
+    q = coords.replace(" ", "")
+    return f"https://maps.google.com/?q={q}"
+
+
+def build_telegram_location_lines(code: str | None) -> str:
+    if not code:
+        return ""
+    for group in AMBIGUOUS_GROUPS:
+        if code in group:
+            lines = []
+            for idx, g_code in enumerate(group, start=1):
+                entry = LOC_BY_CODE.get(g_code)
+                if not entry:
+                    continue
+                link = map_link(entry["coords"])
+                link_part = f" — {link}" if link else ""
+                lines.append(
+                    f"🗺 <b>Nuqta ({idx}):</b> {html.escape(entry['code'])}{link_part}"
+                )
+            lines.append("⚠️ <i>Bazada 2 ta nuqta bor — haydovchi aniqlashtirsin</i>")
+            return "\n" + "\n".join(lines)
+
+    entry = LOC_BY_CODE.get(code)
+    if not entry:
+        return ""
+    lines = [f"🗂 <b>Baza nomi:</b> {html.escape(entry['code'])}"]
+    link = map_link(entry["coords"])
+    if link:
+        lines.append(f"🗺 <b>Xarita:</b> {link}")
+    else:
+        lines.append("⚠️ <i>Koordinata xato (Qiziriqdan tashqarida) — xaritani tekshiring</i>")
+    return "\n" + "\n".join(lines)
+
+
+def build_system_prompt(order: dict, awaiting_confirm: bool) -> str:
+    addresses_block = (
+        "\n\nQiziriqdagi manzillar bazasi (CloudTaxi kodi = lotincha nomi):\n"
+        + _LOCATION_PROMPT_BLOCK
+    )
+    state_hint = (
+        f"\n\nHozirgi buyurtma holati:\n"
+        f"- from_address (mashina kerak joy): {order['from_address'] or 'hali yoq'}\n"
+        f"- location_code: {order['location_code'] or 'yoq'}\n"
+        f"- to_address (ixtiyoriy): {order['to_address'] or 'yoq'}\n"
+        f"- note: {order['note'] or 'yoq'}\n"
+        f"- tasdiqlash kutilmoqda: {'HA' if awaiting_confirm else 'YOQ'}"
+    )
+    return BASE_SYSTEM_PROMPT + addresses_block + state_hint
+
+
 def is_quick_confirm(text: str) -> bool:
     norm = normalize_uz(text)
     if not norm:
@@ -135,6 +395,7 @@ def prepare_tts_text(text: str) -> str:
     t = text
     for ch in ("‘", "’", "ʻ", "`", "ʼ"):
         t = t.replace(ch, "'")
+    t = re.sub(r"\s*\([12]\)", "", t)
     t = re.sub(
         r"\baladdin\s+ta[xk]si\s+1424\b",
         "Aladdin taksi, o'n to'rt, yigirma to'rt",
@@ -144,6 +405,9 @@ def prepare_tts_text(text: str) -> str:
     t = re.sub(r"\baladdin\s+taxi\b", "Aladdin taksi", t, flags=re.I)
     t = re.sub(r"\btaxi\b", "taksi", t, flags=re.I)
     t = re.sub(r"\b14\s*[-–—]?\s*24\b", "o'n to'rt, yigirma to'rt", t)
+    t = re.sub(r"\bchevrolet\b", "shevrolet", t, flags=re.I)
+    t = re.sub(r"\b5\s*[-–—]?\s*etaj\b", "besh etaj", t, flags=re.I)
+    t = re.sub(r"\biib\b", "ichki ishlar bo'limi", t, flags=re.I)
     t = re.sub(r"\bko'ch\.(?!\w)", "ko'chasi", t, flags=re.I)
     t = re.sub(r"\bm-n\b", "mikrorayon", t, flags=re.I)
     t = re.sub(r"\bt-ni\b", "tumani", t, flags=re.I)
@@ -167,7 +431,12 @@ def get_session(session_id: str) -> dict:
     if session_id not in sessions:
         sessions[session_id] = {
             "history": [],
-            "order": {"from_address": None, "to_address": None, "note": None},
+            "order": {
+                "from_address": None,
+                "location_code": None,
+                "to_address": None,
+                "note": None,
+            },
             "awaiting_confirm": False,
             "sent": False,
             "handoff_sent": False,
@@ -213,20 +482,12 @@ async def call_gemini(history: list[dict], order: dict, awaiting_confirm: bool) 
     if not GEMINI_API_KEY:
         raise RuntimeError("Serverda GEMINI_API_KEY sozlanmagan.")
 
-    state_hint = (
-        f"\n\nHozirgi buyurtma holati:\n"
-        f"- from_address: {order['from_address'] or 'hali yoq'}\n"
-        f"- to_address: {order['to_address'] or 'hali yoq'}\n"
-        f"- note: {order['note'] or 'yoq'}\n"
-        f"- tasdiqlash kutilmoqda: {'HA' if awaiting_confirm else 'YOQ'}"
-    )
-
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{GEMINI_MODEL}:generateContent"
     )
     payload = {
-        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT + state_hint}]},
+        "system_instruction": {"parts": [{"text": build_system_prompt(order, awaiting_confirm)}]},
         "contents": history,
         "generationConfig": {
             "temperature": 0.2,
@@ -243,9 +504,10 @@ async def call_gemini(history: list[dict], order: dict, awaiting_confirm: bool) 
     raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.I).strip()
     parsed = json.loads(raw_text)
     return {
-        "reply": str(parsed.get("reply") or "Kechirasiz, qaytarib ayta olasizmi?"),
+        "reply": str(parsed.get("reply") or "Kechirasiz, qayerga mashina kerak?"),
         "status": str(parsed.get("status") or "collecting"),
         "from_address": parsed.get("from_address"),
+        "location_code": parsed.get("location_code"),
         "to_address": parsed.get("to_address"),
         "note": parsed.get("note"),
     }
@@ -299,13 +561,14 @@ async def chat(req: ChatReq):
 
     sess = get_session(req.session_id)
     order = sess["order"]
-    ready_order = bool(order["from_address"] and order["to_address"])
+    ready_order = bool(order["from_address"])
 
     if sess["awaiting_confirm"] and ready_order and not sess["sent"] and is_quick_confirm(user_text):
         ai = {
             "reply": CONFIRM_REPLY,
             "status": "confirmed",
             "from_address": order["from_address"],
+            "location_code": order["location_code"],
             "to_address": order["to_address"],
             "note": order["note"],
         }
@@ -332,19 +595,49 @@ async def chat(req: ChatReq):
             {"role": "model", "parts": [{"text": json.dumps(ai, ensure_ascii=False)}]}
         )
 
-        for field in ("from_address", "to_address", "note"):
+        prev_from = order["from_address"]
+        new_from = ai.get("from_address")
+        if new_from and str(new_from).strip().lower() not in ("null", "none", ""):
+            clean_from = re.sub(r"\s*\([12]\)", "", str(new_from).strip()).strip()
+            from_changed = clean_from != prev_from
+            order["from_address"] = clean_from
+        else:
+            from_changed = False
+
+        for field in ("to_address", "note"):
             val = ai.get(field)
             if val and str(val).strip().lower() not in ("null", "none", ""):
                 order[field] = str(val).strip()
+
+        raw_code = ai.get("location_code")
+        clean_code = (
+            str(raw_code).strip()
+            if raw_code and str(raw_code).strip().lower() not in ("null", "none", "")
+            else None
+        )
+        if clean_code:
+            matched = resolve_location(clean_code, order["from_address"])
+            order["location_code"] = matched["code"] if matched else None
+        elif from_changed:
+            matched = resolve_location(None, order["from_address"])
+            order["location_code"] = matched["code"] if matched else None
+
+        if not order["from_address"] and order["to_address"]:
+            order["from_address"] = order["to_address"]
+            order["to_address"] = None
+            matched = resolve_location(None, order["from_address"])
+            order["location_code"] = matched["code"] if matched else None
 
         reply_norm = normalize_uz(ai["reply"])
         if ai["status"] in ("confirmed", "cancel", "handoff"):
             sess["awaiting_confirm"] = False
         elif ai["status"] == "ready_to_confirm" or (
             order["from_address"]
-            and order["to_address"]
             and not sess["sent"]
-            and any(k in reply_norm for k in ("tasdiqlay", "to'g'rimi", "yuboraymi", "jo'nataymi", "qabul qilaymi"))
+            and any(
+                k in reply_norm
+                for k in ("tasdiqlay", "to'g'rimi", "yuboraymi", "jo'nataymi", "qabul qilaymi", "chaqiraymi")
+            )
         ):
             sess["awaiting_confirm"] = True
 
@@ -352,21 +645,21 @@ async def chat(req: ChatReq):
     telegram_note = ""
     now_str = datetime.now(UZ_TZ).strftime("%d.%m.%Y %H:%M")
 
-    if (
-        ai["status"] == "confirmed"
-        and not sess["sent"]
-        and order["from_address"]
-        and order["to_address"]
-    ):
+    if ai["status"] == "confirmed" and not sess["sent"] and order["from_address"]:
+        loc_lines = build_telegram_location_lines(order["location_code"])
+        to_line = (
+            f"\n🏁 <b>Boradigan joyi:</b> {html.escape(order['to_address'])}"
+            if order["to_address"]
+            else ""
+        )
         note_line = (
             f"\n📝 <b>Izoh:</b> {html.escape(order['note'])}" if order["note"] else ""
         )
         msg = (
             "🟡 <b>ALADDIN TAXI 1424 — AI DEMO</b>\n"
             f"📞 <b>Raqam:</b> {html.escape(req.phone)}\n"
-            f"📍 <b>Qayerdan:</b> {html.escape(order['from_address'])}\n"
-            f"🏁 <b>Qayerga:</b> {html.escape(order['to_address'])}"
-            f"{note_line}\n"
+            f"📍 <b>Manzil:</b> {html.escape(order['from_address'])}"
+            f"{loc_lines}{to_line}{note_line}\n"
             f"🕒 <b>Vaqt:</b> {now_str}"
         )
         telegram_sent, telegram_note = await send_telegram(msg)
