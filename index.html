@@ -1,1 +1,255 @@
-index.html
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Aladdin Taxi 1424 — AI Operator Demo</title>
+  <style>
+    :root { --bg: #0f1115; --card: #181c24; --yellow: #facc15; --green: #22c55e; --red: #ef4444; --text: #f3f4f6; --muted: #9ca3af; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); display: flex; justify-content: center; padding: 16px; min-height: 100vh; }
+    .phone { width: 100%; max-width: 420px; background: var(--card); border: 1px solid #2a3140; border-radius: 24px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+    .head { text-align: center; }
+    .badge { display: inline-block; background: rgba(250, 204, 21, .15); color: var(--yellow); padding: 4px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; }
+    h1 { margin: 8px 0 2px; font-size: 20px; }
+    .sub { font-size: 12px; color: var(--muted); }
+    .row { display: flex; gap: 8px; }
+    input[type="text"] { flex: 1; background: #0f1218; color: var(--text); border: 1px solid #2f3646; border-radius: 12px; padding: 10px 12px; font-size: 14px; outline: none; }
+    button { border: none; border-radius: 12px; padding: 11px 14px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-call { background: var(--green); color: #052e16; width: 100%; }
+    .btn-mic { background: var(--yellow); color: #1a1a1a; width: 100%; }
+    .btn-mic.listening { background: var(--red); color: #fff; }
+    .btn-end { background: #2b3242; color: #fca5a5; }
+    .btn-send { background: var(--yellow); color: #1a1a1a; }
+    .chat { background: #0f1218; border-radius: 14px; padding: 10px; min-height: 190px; max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .msg { max-width: 88%; padding: 8px 11px; border-radius: 12px; font-size: 14px; line-height: 1.4; white-space: pre-wrap; }
+    .ai { align-self: flex-start; background: #222938; }
+    .user { align-self: flex-end; background: var(--yellow); color: #111; }
+    .sys { align-self: center; background: rgba(34, 197, 94, .15); color: #86efac; font-size: 12px; text-align: center; }
+    .order { background: #10151f; border: 1px dashed #374151; border-radius: 12px; padding: 10px; font-size: 13px; color: #d1d5db; line-height: 1.6; }
+    .status { font-size: 12px; color: var(--muted); text-align: center; min-height: 16px; }
+  </style>
+</head>
+<body>
+  <div class="phone">
+    <div class="head">
+      <span class="badge">BEPUL DEMO</span>
+      <h1>Aladdin Taxi 1424</h1>
+      <div class="sub">Qiziriq — Ovozli AI Operator</div>
+    </div>
+
+    <input id="phoneInput" type="text" value="+998 90 000 00 00" placeholder="Demo Caller ID raqami" />
+
+    <div class="row">
+      <button id="callBtn" class="btn-call">Qo‘ng‘iroq qilish</button>
+      <button id="endBtn" class="btn-end" hidden>Tugatish</button>
+    </div>
+
+    <div id="chat" class="chat"></div>
+    <div id="status" class="status">Sinovni boshlash uchun «Qo‘ng‘iroq qilish» tugmasini bosing.</div>
+
+    <button id="micBtn" class="btn-mic" disabled>Gapirish (mikrofon)</button>
+
+    <div class="row">
+      <input id="textInput" type="text" placeholder="Yoki bu yerga yozib sinang..." disabled />
+      <button id="sendBtn" class="btn-send" disabled>Yuborish</button>
+    </div>
+
+    <div id="orderBox" class="order">
+      <b>Hozirgi buyurtma:</b><br>
+      Qayerdan: <span id="oFrom">—</span><br>
+      Qayerga: <span id="oTo">—</span><br>
+      Izoh: <span id="oNote">—</span>
+    </div>
+
+    <audio id="player" preload="none"></audio>
+  </div>
+
+<script>
+  const callBtn = document.getElementById("callBtn");
+  const endBtn = document.getElementById("endBtn");
+  const micBtn = document.getElementById("micBtn");
+  const textInput = document.getElementById("textInput");
+  const sendBtn = document.getElementById("sendBtn");
+  const phoneInput = document.getElementById("phoneInput");
+  const chat = document.getElementById("chat");
+  const statusEl = document.getElementById("status");
+  const player = document.getElementById("player");
+  const oFrom = document.getElementById("oFrom");
+  const oTo = document.getElementById("oTo");
+  const oNote = document.getElementById("oNote");
+
+  let sessionId = "";
+  let busy = false;
+  let active = false;
+  let recognition = null;
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  function addMsg(text, cls) {
+    const div = document.createElement("div");
+    div.className = "msg " + cls;
+    div.textContent = text;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function setControls(enabled) {
+    micBtn.disabled = !enabled || busy;
+    textInput.disabled = !enabled || busy;
+    sendBtn.disabled = !enabled || busy;
+  }
+
+  function resetOrderUI() {
+    oFrom.textContent = "—";
+    oTo.textContent = "—";
+    oNote.textContent = "—";
+  }
+
+  function playAudio(b64) {
+    if (!b64) return;
+    player.src = "data:audio/mpeg;base64," + b64;
+    player.play().catch(() => {
+      statusEl.textContent = "Brauzer avtomatik ovozni blokladi — matnni o‘qishingiz mumkin.";
+    });
+  }
+
+  async function startCall() {
+    sessionId = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
+    chat.innerHTML = "";
+    resetOrderUI();
+    active = true;
+    busy = true;
+    callBtn.hidden = true;
+    endBtn.hidden = false;
+    setControls(true);
+    statusEl.textContent = "Ulanmoqda...";
+
+    try {
+      const res = await fetch("/api/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId }),
+      });
+      const data = await res.json();
+      addMsg(data.reply, "ai");
+      playAudio(data.audio_b64);
+      statusEl.textContent = "Gapirish tugmasini bosing yoki pastga yozing.";
+    } catch {
+      statusEl.textContent = "Server bilan aloqa o‘rnatilmadi.";
+    } finally {
+      busy = false;
+      setControls(active);
+    }
+  }
+
+  async function endCall() {
+    if (recognition) {
+      try { recognition.abort(); } catch {}
+    }
+    player.pause();
+    active = false;
+    busy = false;
+    callBtn.hidden = false;
+    endBtn.hidden = true;
+    setControls(false);
+    micBtn.classList.remove("listening");
+    micBtn.textContent = "Gapirish (mikrofon)";
+    statusEl.textContent = "Qo‘ng‘iroq yakunlandi.";
+    if (sessionId) {
+      fetch("/api/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId }),
+      }).catch(() => {});
+    }
+  }
+
+  async function sendText(text) {
+    const clean = text.trim();
+    if (!clean || busy || !active) return;
+    busy = true;
+    setControls(true);
+    addMsg(clean, "user");
+    textInput.value = "";
+    statusEl.textContent = "AI o‘ylamoqda...";
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: sessionId,
+          text: clean,
+          phone: phoneInput.value.trim() || "+998 90 000 00 00",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addMsg("Xatolik: " + (data.error || "noma'lum"), "sys");
+        statusEl.textContent = "Xatolik yuz berdi.";
+        return;
+      }
+      addMsg(data.reply, "ai");
+      playAudio(data.audio_b64);
+
+      if (data.order) {
+        oFrom.textContent = data.order.from_address || "—";
+        oTo.textContent = data.order.to_address || "—";
+        oNote.textContent = data.order.note || "—";
+      }
+      if (data.telegram_note) {
+        addMsg(data.telegram_note, "sys");
+      }
+      statusEl.textContent = data.status === "confirmed"
+        ? "Buyurtma yakunlandi. Yangi sinov uchun «Tugatish»ni bosing."
+        : "Davom eting: gapiring yoki yozing.";
+    } catch {
+      addMsg("Serverga ulanib bo‘lmadi.", "sys");
+    } finally {
+      busy = false;
+      setControls(active);
+    }
+  }
+
+  function startMic() {
+    if (!SR) {
+      statusEl.textContent = "Bu brauzer mikrofon tanishni qo‘llamaydi. Google Chrome ishlating yoki pastga yozing.";
+      return;
+    }
+    player.pause();
+    recognition = new SR();
+    recognition.lang = "uz-UZ";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => {
+      micBtn.classList.add("listening");
+      micBtn.textContent = "Eshitmoqdaman... gapiring";
+      statusEl.textContent = "Ovoz yozilmoqda...";
+    };
+    recognition.onresult = (e) => {
+      const heard = e.results[0][0].transcript;
+      sendText(heard);
+    };
+    recognition.onerror = (e) => {
+      statusEl.textContent = "Mikrofon xatosi: " + e.error + ". Qayta urinib ko‘ring yoki matn yozing.";
+    };
+    recognition.onend = () => {
+      micBtn.classList.remove("listening");
+      micBtn.textContent = "Gapirish (mikrofon)";
+    };
+    recognition.start();
+  }
+
+  callBtn.addEventListener("click", startCall);
+  endBtn.addEventListener("click", endCall);
+  micBtn.addEventListener("click", startMic);
+  sendBtn.addEventListener("click", () => sendText(textInput.value));
+  textInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") sendText(textInput.value);
+  });
+</script>
+</body>
+</html>
