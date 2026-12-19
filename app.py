@@ -1,15 +1,18 @@
 import base64
+import hashlib
+import hmac
 import html
 import json
 import os
 import re
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import edge_tts
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -35,6 +38,11 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 TTS_VOICE = os.getenv("TTS_VOICE", "uz-UZ-MadinaNeural").strip() or "uz-UZ-MadinaNeural"
 TTS_RATE = _fix_prosody(os.getenv("TTS_RATE", "+4%"), "%", "+4%")
 TTS_PITCH = _fix_prosody(os.getenv("TTS_PITCH", "+2Hz"), "Hz", "+2Hz")
+PUBLIC_BASE_URL = (
+    os.getenv("PUBLIC_BASE_URL", "").strip()
+    or os.getenv("RENDER_EXTERNAL_URL", "").strip()
+    or "https://aladdin-voice-demo.onrender.com"
+).rstrip("/")
 
 # (CloudTaxi asl kodi, lotincha toza nomi, GPS koordinata)
 RAW_LOCATIONS: list[tuple[str, str, str | None]] = [
@@ -238,6 +246,21 @@ NEGATION_WORDS = {
     "kut", "kuting", "boshqa", "ozgartir", "o'zgartir", "lekin", "ammo",
 }
 
+ORDER_BUTTONS = {
+    "inline_keyboard": [
+        [
+            {"text": "✅ Tasdiqlash", "callback_data": "order:confirm"},
+            {"text": "❌ Bekor qilish", "callback_data": "order:cancel"},
+        ]
+    ]
+}
+
+HANDOFF_BUTTONS = {
+    "inline_keyboard": [
+        [{"text": "✅ Ko‘rib chiqildi", "callback_data": "handoff:done"}]
+    ]
+}
+
 BASE_SYSTEM_PROMPT = """
 Sen Qiziriq tumanidagi "Aladdin Taxi 1424" xizmatining ovozli AI ayol operatorisan.
 Sen mijozga allaqachon salom berib, "Qayerga mashina kerak?" deb so'rab bo'lgansan.
@@ -271,8 +294,52 @@ Har doim FAQAT quyidagi JSON formatida javob qaytar:
 }
 """.strip()
 
-app = FastAPI(title="Aladdin Taxi 1424 Voice AI Demo")
 sessions: dict[str, dict] = {}
+telegram_messages: dict[int, str] = {}
+_webhook_ready = False
+
+
+def webhook_secret() -> str:
+    if not TELEGRAM_BOT_TOKEN:
+        return ""
+    return hashlib.sha256(f"aladdin-1424:{TELEGRAM_BOT_TOKEN}".encode("utf-8")).hexdigest()
+
+
+async def ensure_telegram_webhook(force: bool = False) -> dict:
+    global _webhook_ready
+    if not TELEGRAM_BOT_TOKEN:
+        return {"ok": False, "description": "TELEGRAM_BOT_TOKEN sozlanmagan."}
+    if not PUBLIC_BASE_URL.startswith("https://"):
+        return {"ok": False, "description": "PUBLIC_BASE_URL https:// bilan boshlanishi kerak."}
+    if _webhook_ready and not force:
+        return {"ok": True, "webhook_url": f"{PUBLIC_BASE_URL}/api/telegram/webhook"}
+
+    hook_url = f"{PUBLIC_BASE_URL}/api/telegram/webhook"
+    api_url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/setWebhook"
+    payload = {
+        "url": hook_url,
+        "secret_token": webhook_secret(),
+        "allowed_updates": ["callback_query"],
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(api_url, json=payload)
+            data = resp.json()
+            if resp.status_code == 200 and data.get("ok"):
+                _webhook_ready = True
+                return {"ok": True, "webhook_url": hook_url, "description": data.get("description", "OK")}
+            return {"ok": False, "description": data.get("description", f"HTTP {resp.status_code}")}
+    except Exception as exc:
+        return {"ok": False, "description": str(exc)}
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await ensure_telegram_webhook()
+    yield
+
+
+app = FastAPI(title="Aladdin Taxi 1424 Voice AI Demo", lifespan=lifespan)
 
 
 class StartReq(BaseModel):
@@ -466,18 +533,6 @@ async def synthesize_uz(text: str) -> str:
         return ""
 
 
-async def audio_from_file_or_tts(text: str, filename: str | None = None) -> str:
-    """Agar GitHub'ga greeting.mp3 yoki confirmed.mp3 yuklangan bo'lsa, o'shani qo'yadi."""
-    if filename:
-        path = BASE_DIR / filename
-        if path.is_file():
-            try:
-                return base64.b64encode(path.read_bytes()).decode("ascii")
-            except Exception:
-                pass
-    return await synthesize_uz(text)
-
-
 async def call_gemini(history: list[dict], order: dict, awaiting_confirm: bool) -> dict:
     if not GEMINI_API_KEY:
         raise RuntimeError("Serverda GEMINI_API_KEY sozlanmagan.")
@@ -513,25 +568,52 @@ async def call_gemini(history: list[dict], order: dict, awaiting_confirm: bool) 
     }
 
 
-async def send_telegram(message_html: str) -> tuple[bool, str]:
+async def send_telegram(message_html: str, reply_markup: dict | None = None) -> tuple[bool, str]:
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         return False, "Telegram token/chat_id kiritilmagan (buyurtma faqat ekranda ko‘rsatildi)."
 
+    if not _webhook_ready:
+        await ensure_telegram_webhook()
+
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-    payload = {
+    payload: dict = {
         "chat_id": TELEGRAM_CHAT_ID,
         "text": message_html,
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(url, json=payload)
             if resp.status_code == 200:
+                res = resp.json()
+                msg_id = res.get("result", {}).get("message_id")
+                if isinstance(msg_id, int):
+                    if len(telegram_messages) >= 300:
+                        oldest_key = next(iter(telegram_messages))
+                        telegram_messages.pop(oldest_key, None)
+                    telegram_messages[msg_id] = message_html
                 return True, "Telegram guruhga yuborildi!"
             return False, f"Telegram xatosi ({resp.status_code})"
     except Exception:
         return False, "Telegram bilan aloqa uzildi."
+
+
+async def answer_callback(callback_id: str, text: str, show_alert: bool = False) -> None:
+    if not TELEGRAM_BOT_TOKEN:
+        return
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/answerCallbackQuery"
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            await client.post(
+                url,
+                json={"callback_query_id": callback_id, "text": text, "show_alert": show_alert},
+            )
+    except Exception:
+        pass
 
 
 @app.get("/")
@@ -539,11 +621,104 @@ async def index():
     return FileResponse(BASE_DIR / "index.html")
 
 
+@app.get("/api/telegram/setup")
+async def setup_telegram():
+    return await ensure_telegram_webhook(force=True)
+
+
+@app.post("/api/telegram/webhook")
+async def telegram_webhook(request: Request):
+    expected_secret = webhook_secret()
+    if expected_secret:
+        got_secret = request.headers.get("x-telegram-bot-api-secret-token", "")
+        if not hmac.compare_digest(got_secret, expected_secret):
+            return JSONResponse({"ok": False}, status_code=403)
+
+    try:
+        update = await request.json()
+    except Exception:
+        return {"ok": True}
+
+    cb = update.get("callback_query")
+    if not cb:
+        return {"ok": True}
+
+    cb_id = str(cb.get("id", ""))
+    action = str(cb.get("data", ""))
+    message = cb.get("message") or {}
+    chat = message.get("chat") or {}
+    chat_id = str(chat.get("id", ""))
+    msg_id = message.get("message_id")
+    plain_text = message.get("text") or ""
+
+    if TELEGRAM_CHAT_ID and chat_id != TELEGRAM_CHAT_ID:
+        await answer_callback(cb_id, "Bu tugma faqat ruxsat etilgan guruhda ishlaydi.", show_alert=True)
+        return {"ok": True}
+
+    if not isinstance(msg_id, int):
+        await answer_callback(cb_id, "Xabar topilmadi.")
+        return {"ok": True}
+
+    action_map = {
+        "order:confirm": ("✅ <b>Qabul qilindi (dispetcher tasdiqladi)</b>", "Buyurtma tasdiqlandi ✅"),
+        "order:cancel": ("❌ <b>Bekor qilindi</b>", "Buyurtma bekor qilindi ❌"),
+        "handoff:done": ("✅ <b>Ko‘rib chiqildi</b>", "Belgilandi ✅"),
+    }
+    if action not in action_map:
+        await answer_callback(cb_id, "Noma'lum tugma.")
+        return {"ok": True}
+
+    if "Holat:" in plain_text:
+        await answer_callback(cb_id, "Bu buyurtma allaqachon ko‘rib chiqilgan.")
+        return {"ok": True}
+
+    user = cb.get("from") or {}
+    full_name = " ".join(
+        part for part in (user.get("first_name", ""), user.get("last_name", "")) if part
+    ).strip()
+    actor = full_name or (f"@{user['username']}" if user.get("username") else "Dispetcher")
+    now_str = datetime.now(UZ_TZ).strftime("%d.%m.%Y %H:%M")
+
+    badge_html, toast_text = action_map[action]
+    base_html = telegram_messages.get(msg_id) or html.escape(plain_text)
+    updated_html = (
+        f"{base_html}\n\n"
+        f"<b>Holat:</b> {badge_html}\n"
+        f"👤 {html.escape(actor)} · {now_str}"
+    )
+
+    edit_url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/editMessageText"
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                edit_url,
+                json={
+                    "chat_id": chat_id,
+                    "message_id": msg_id,
+                    "text": updated_html,
+                    "parse_mode": "HTML",
+                    "disable_web_page_preview": True,
+                    "reply_markup": {"inline_keyboard": []},
+                },
+            )
+            ok = resp.status_code == 200 or "message is not modified" in resp.text.lower()
+    except Exception:
+        ok = False
+
+    if ok:
+        telegram_messages.pop(msg_id, None)
+        await answer_callback(cb_id, toast_text)
+    else:
+        await answer_callback(cb_id, "Xatolik: xabar yangilanmadi.", show_alert=True)
+
+    return {"ok": True}
+
+
 @app.post("/api/start")
 async def start_call(req: StartReq):
     sessions.pop(req.session_id, None)
     get_session(req.session_id)
-    audio_b64 = await audio_from_file_or_tts(GREETING_TEXT, "greeting.mp3")
+    audio_b64 = await synthesize_uz(GREETING_TEXT)
     return {"reply": GREETING_TEXT, "audio_b64": audio_b64}
 
 
@@ -662,7 +837,7 @@ async def chat(req: ChatReq):
             f"{loc_lines}{to_line}{note_line}\n"
             f"🕒 <b>Vaqt:</b> {now_str}"
         )
-        telegram_sent, telegram_note = await send_telegram(msg)
+        telegram_sent, telegram_note = await send_telegram(msg, reply_markup=ORDER_BUTTONS)
         if telegram_sent:
             sess["sent"] = True
 
@@ -673,15 +848,10 @@ async def chat(req: ChatReq):
             f"💬 <b>Oxirgi gap:</b> {html.escape(user_text)}\n"
             f"🕒 <b>Vaqt:</b> {now_str}"
         )
-        _, telegram_note = await send_telegram(msg)
+        _, telegram_note = await send_telegram(msg, reply_markup=HANDOFF_BUTTONS)
         sess["handoff_sent"] = True
 
-    if ai["status"] == "confirmed" and (BASE_DIR / "confirmed.mp3").is_file():
-        ai["reply"] = CONFIRM_REPLY
-        audio_b64 = await audio_from_file_or_tts(ai["reply"], "confirmed.mp3")
-    else:
-        audio_b64 = await synthesize_uz(ai["reply"])
-
+    audio_b64 = await synthesize_uz(ai["reply"])
     return {
         "reply": ai["reply"],
         "status": ai["status"],
