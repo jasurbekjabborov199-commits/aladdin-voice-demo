@@ -1,1 +1,4 @@
-requirements.txt
+fastapi
+uvicorn
+httpx
+edge-tts
