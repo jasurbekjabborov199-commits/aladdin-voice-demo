@@ -8,27 +8,33 @@
     :root { --bg: #0f1115; --card: #181c24; --yellow: #facc15; --green: #22c55e; --red: #ef4444; --text: #f3f4f6; --muted: #9ca3af; }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); display: flex; justify-content: center; padding: 16px; min-height: 100vh; }
-    .phone { width: 100%; max-width: 420px; background: var(--card); border: 1px solid #2a3140; border-radius: 24px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+    .phone { width: 100%; max-width: 420px; background: var(--card); border: 1px solid #2a3140; border-radius: 24px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
     .head { text-align: center; }
     .badge { display: inline-block; background: rgba(250, 204, 21, .15); color: var(--yellow); padding: 4px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; }
     h1 { margin: 8px 0 2px; font-size: 20px; }
     .sub { font-size: 12px; color: var(--muted); }
+    .call-bar { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 22px; font-size: 13px; color: var(--muted); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #4b5563; display: inline-block; }
+    .dot.listening { background: var(--red); animation: pulse 1.1s infinite; }
+    .dot.speaking { background: var(--yellow); animation: pulse 0.9s infinite; }
+    .dot.thinking { background: #38bdf8; animation: pulse 0.7s infinite; }
+    @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.45); opacity: .55; } }
     .row { display: flex; gap: 8px; }
     input[type="text"] { flex: 1; background: #0f1218; color: var(--text); border: 1px solid #2f3646; border-radius: 12px; padding: 10px 12px; font-size: 14px; outline: none; }
     button { border: none; border-radius: 12px; padding: 11px 14px; font-size: 14px; font-weight: 600; cursor: pointer; }
-    button:disabled { opacity: .5; cursor: not-allowed; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
     .btn-call { background: var(--green); color: #052e16; width: 100%; }
+    .btn-end { background: var(--red); color: #fff; flex: 1; }
     .btn-mic { background: var(--yellow); color: #1a1a1a; width: 100%; }
-    .btn-mic.listening { background: var(--red); color: #fff; }
-    .btn-end { background: #2b3242; color: #fca5a5; }
+    .btn-mic.listening { background: #262e3f; color: #fca5a5; border: 1px solid rgba(239, 68, 68, .55); }
     .btn-send { background: var(--yellow); color: #1a1a1a; }
-    .chat { background: #0f1218; border-radius: 14px; padding: 10px; min-height: 190px; max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .chat { background: #0f1218; border-radius: 14px; padding: 10px; min-height: 185px; max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
     .msg { max-width: 88%; padding: 8px 11px; border-radius: 12px; font-size: 14px; line-height: 1.4; white-space: pre-wrap; }
     .ai { align-self: flex-start; background: #222938; }
     .user { align-self: flex-end; background: var(--yellow); color: #111; }
     .sys { align-self: center; background: rgba(34, 197, 94, .15); color: #86efac; font-size: 12px; text-align: center; }
+    .live { font-size: 12px; color: #fde68a; text-align: center; min-height: 16px; font-style: italic; }
     .order { background: #10151f; border: 1px dashed #374151; border-radius: 12px; padding: 10px; font-size: 13px; color: #d1d5db; line-height: 1.6; }
-    .status { font-size: 12px; color: var(--muted); text-align: center; min-height: 16px; }
   </style>
 </head>
 <body>
@@ -46,10 +52,16 @@
       <button id="endBtn" class="btn-end" hidden>Tugatish</button>
     </div>
 
-    <div id="chat" class="chat"></div>
-    <div id="status" class="status">Sinovni boshlash uchun «Qo‘ng‘iroq qilish» tugmasini bosing.</div>
+    <div class="call-bar">
+      <span id="stateDot" class="dot"></span>
+      <span id="status">Qo‘ng‘iroq qilishni bosing — suhbat avtomatik davom etadi.</span>
+      <span id="timer" hidden>00:00</span>
+    </div>
 
-    <button id="micBtn" class="btn-mic" disabled>Gapirish (mikrofon)</button>
+    <div id="chat" class="chat"></div>
+    <div id="live" class="live"></div>
+
+    <button id="micBtn" class="btn-mic" disabled>Avtomatik mikrofon (tugma shart emas)</button>
 
     <div class="row">
       <input id="textInput" type="text" placeholder="Yoki bu yerga yozib sinang..." disabled />
@@ -58,12 +70,12 @@
 
     <div id="orderBox" class="order">
       <b>Hozirgi buyurtma:</b><br>
-      Qayerdan: <span id="oFrom">—</span><br>
-      Qayerga: <span id="oTo">—</span><br>
+      Manzil (mashina boradi): <span id="oFrom">—</span><br>
+      Boradigan joyi (ixtiyoriy): <span id="oTo">—</span><br>
       Izoh: <span id="oNote">—</span>
     </div>
 
-    <audio id="player" preload="none"></audio>
+    <audio id="player" preload="auto"></audio>
   </div>
 
 <script>
@@ -74,18 +86,59 @@
   const sendBtn = document.getElementById("sendBtn");
   const phoneInput = document.getElementById("phoneInput");
   const chat = document.getElementById("chat");
+  const liveEl = document.getElementById("live");
   const statusEl = document.getElementById("status");
+  const stateDot = document.getElementById("stateDot");
+  const timerEl = document.getElementById("timer");
   const player = document.getElementById("player");
   const oFrom = document.getElementById("oFrom");
   const oTo = document.getElementById("oTo");
   const oNote = document.getElementById("oNote");
 
-  let sessionId = "";
-  let busy = false;
-  let active = false;
-  let recognition = null;
-
+  const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  let sessionId = "";
+  let callActive = false;
+  let callEpoch = 0;
+  let busy = false;
+  let aiSpeaking = false;
+  let listening = false;
+  let micBlocked = false;
+  let manualStop = false;
+  let lastInterim = "";
+  let recognition = null;
+  let restartTimer = null;
+  let audioDone = null;
+  let audioSafetyTimer = null;
+  let callTimerId = null;
+  let callStartMs = 0;
+
+  function setState(mode, text) {
+    stateDot.className = "dot" + (mode ? " " + mode : "");
+    statusEl.textContent = text;
+    if (!callActive) {
+      micBtn.classList.remove("listening");
+      micBtn.textContent = "Avtomatik mikrofon (tugma shart emas)";
+      return;
+    }
+    if (mode === "speaking") {
+      micBtn.classList.remove("listening");
+      micBtn.textContent = "Gapni bo‘lib gapirish";
+    } else if (mode === "listening") {
+      micBtn.classList.add("listening");
+      micBtn.textContent = "Sizni eshitmoqdaman... (yuborish uchun bosing)";
+    } else if (mode === "thinking") {
+      micBtn.classList.remove("listening");
+      micBtn.textContent = "AI javob tayyorlamoqda...";
+    } else if (micBlocked) {
+      micBtn.classList.remove("listening");
+      micBtn.textContent = "Mikrofonni qayta yoqish";
+    } else {
+      micBtn.classList.remove("listening");
+      micBtn.textContent = "Mikrofonni yoqish";
+    }
+  }
 
   function addMsg(text, cls) {
     const div = document.createElement("div");
@@ -107,24 +160,233 @@
     oNote.textContent = "—";
   }
 
-  function playAudio(b64) {
-    if (!b64) return;
-    player.src = "data:audio/mpeg;base64," + b64;
-    player.play().catch(() => {
-      statusEl.textContent = "Brauzer avtomatik ovozni blokladi — matnni o‘qishingiz mumkin.";
+  function startTimer() {
+    stopTimer();
+    callStartMs = Date.now();
+    timerEl.hidden = false;
+    timerEl.textContent = "00:00";
+    callTimerId = setInterval(() => {
+      const sec = Math.floor((Date.now() - callStartMs) / 1000);
+      const m = String(Math.floor(sec / 60)).padStart(2, "0");
+      const s = String(sec % 60).padStart(2, "0");
+      timerEl.textContent = m + ":" + s;
+    }, 1000);
+  }
+
+  function stopTimer() {
+    if (callTimerId) {
+      clearInterval(callTimerId);
+      callTimerId = null;
+    }
+  }
+
+  function clearRestart() {
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
+  }
+
+  function stopRecognition() {
+    clearRestart();
+    manualStop = true;
+    listening = false;
+    if (recognition) {
+      const r = recognition;
+      recognition = null;
+      try { r.onresult = null; r.onerror = null; r.onend = null; r.onstart = null; r.abort(); } catch {}
+    }
+  }
+
+  function interruptAudio() {
+    if (audioSafetyTimer) {
+      clearTimeout(audioSafetyTimer);
+      audioSafetyTimer = null;
+    }
+    player.onended = null;
+    player.onerror = null;
+    player.onloadedmetadata = null;
+    try { player.pause(); } catch {}
+    aiSpeaking = false;
+    if (audioDone) {
+      const done = audioDone;
+      audioDone = null;
+      done();
+    }
+  }
+
+  function playAudioAndWait(b64, epoch) {
+    interruptAudio();
+    if (!b64 || !callActive || epoch !== callEpoch) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        if (audioSafetyTimer) {
+          clearTimeout(audioSafetyTimer);
+          audioSafetyTimer = null;
+        }
+        player.onended = null;
+        player.onerror = null;
+        player.onloadedmetadata = null;
+        aiSpeaking = false;
+        audioDone = null;
+        resolve();
+      };
+
+      audioDone = finish;
+      aiSpeaking = true;
+      setState("speaking", "AI gapirmoqda...");
+      setControls(true);
+
+      player.onloadedmetadata = () => {
+        if (Number.isFinite(player.duration) && player.duration > 0) {
+          if (audioSafetyTimer) clearTimeout(audioSafetyTimer);
+          audioSafetyTimer = setTimeout(finish, Math.ceil((player.duration + 1.5) * 1000));
+        }
+      };
+      player.onended = finish;
+      player.onerror = finish;
+      audioSafetyTimer = setTimeout(finish, 20000);
+
+      player.src = "data:audio/mpeg;base64," + b64;
+      player.play().catch(() => {
+        setState("", "Brauzer ovozni blokladi — matnni o‘qib davom etishingiz mumkin.");
+        finish();
+      });
     });
   }
 
+  function scheduleListen(epoch, delayMs = 280) {
+    clearRestart();
+    if (!callActive || epoch !== callEpoch || busy || aiSpeaking || micBlocked || !SR) return;
+    restartTimer = setTimeout(() => startListening(epoch), delayMs);
+  }
+
+  function startListening(epoch) {
+    if (!callActive || epoch !== callEpoch || busy || aiSpeaking || micBlocked) return;
+    if (!SR) {
+      setState("", "Bu brauzer mikrofon tanishni qo‘llamaydi. Chrome ishlating yoki pastga yozing.");
+      return;
+    }
+
+    stopRecognition();
+    manualStop = false;
+    lastInterim = "";
+    liveEl.textContent = "";
+
+    let gotFinal = false;
+    let shouldBackoff = false;
+    const rec = new SR();
+    recognition = rec;
+    rec.lang = "uz-UZ";
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+
+    rec.onstart = () => {
+      if (epoch !== callEpoch || !callActive) return;
+      listening = true;
+      setState("listening", "Gapiring — sizni eshitmoqdaman...");
+    };
+
+    rec.onresult = (e) => {
+      if (epoch !== callEpoch || !callActive) return;
+      let finalText = "";
+      let interimText = "";
+      for (let i = 0; i < e.results.length; i++) {
+        const piece = e.results[i][0].transcript;
+        if (e.results[i].isFinal) {
+          finalText += piece + " ";
+        } else {
+          interimText += piece;
+        }
+      }
+      finalText = finalText.trim();
+      interimText = interimText.trim();
+      lastInterim = finalText || interimText;
+      liveEl.textContent = lastInterim ? "Siz: " + lastInterim : "";
+
+      if (finalText) {
+        gotFinal = true;
+        manualStop = true;
+        stopRecognition();
+        liveEl.textContent = "";
+        sendText(finalText, epoch);
+      }
+    };
+
+    rec.onerror = (e) => {
+      if (epoch !== callEpoch || !callActive) return;
+      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
+        micBlocked = true;
+        setState("", "Mikrofonga ruxsat berilmagan — ruxsat bering yoki pastga yozing.");
+      } else if (e.error === "network") {
+        shouldBackoff = true;
+      }
+    };
+
+    rec.onend = () => {
+      listening = false;
+      if (recognition === rec) recognition = null;
+      if (epoch !== callEpoch || !callActive || busy || aiSpeaking) return;
+
+      if (!gotFinal && !manualStop && lastInterim.trim().length >= 2) {
+        const textToSend = lastInterim.trim();
+        lastInterim = "";
+        liveEl.textContent = "";
+        sendText(textToSend, epoch);
+        return;
+      }
+      if (!gotFinal && !manualStop && !micBlocked) {
+        liveEl.textContent = "";
+        scheduleListen(epoch, shouldBackoff ? 1100 : 280);
+      }
+    };
+
+    try {
+      rec.start();
+    } catch {
+      scheduleListen(epoch, 600);
+    }
+  }
+
   async function startCall() {
+    callEpoch++;
+    const myEpoch = callEpoch;
     sessionId = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
     chat.innerHTML = "";
+    liveEl.textContent = "";
     resetOrderUI();
-    active = true;
+    callActive = true;
     busy = true;
+    micBlocked = false;
     callBtn.hidden = true;
     endBtn.hidden = false;
+    phoneInput.disabled = true;
     setControls(true);
-    statusEl.textContent = "Ulanmoqda...";
+    startTimer();
+    setState("thinking", "Ulanmoqda...");
+
+    // Mobil Chrome autoplay bloklamasligi uchun audio oynasini birinchi bosishda ochamiz
+    try {
+      player.src = SILENT_WAV;
+      const p = player.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch {}
+
+    // Mikrofon ruxsatini bosish vaqtida so'rab, darhol bo'shatamiz
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach((t) => t.stop());
+      } catch {
+        micBlocked = true;
+      }
+    }
 
     try {
       const res = await fetch("/api/start", {
@@ -133,30 +395,39 @@
         body: JSON.stringify({ session_id: sessionId }),
       });
       const data = await res.json();
+      if (!callActive || myEpoch !== callEpoch) return;
       addMsg(data.reply, "ai");
-      playAudio(data.audio_b64);
-      statusEl.textContent = "Gapirish tugmasini bosing yoki pastga yozing.";
-    } catch {
-      statusEl.textContent = "Server bilan aloqa o‘rnatilmadi.";
-    } finally {
       busy = false;
-      setControls(active);
+      setControls(true);
+      await playAudioAndWait(data.audio_b64, myEpoch);
+      if (!callActive || myEpoch !== callEpoch) return;
+      if (micBlocked) {
+        setState("", "Mikrofonga ruxsat yo‘q — pastga yozib sinashingiz mumkin.");
+      } else {
+        scheduleListen(myEpoch, 320);
+      }
+    } catch {
+      if (myEpoch === callEpoch) {
+        busy = false;
+        setState("", "Server bilan aloqa o‘rnatilmadi.");
+        setControls(true);
+      }
     }
   }
 
-  async function endCall() {
-    if (recognition) {
-      try { recognition.abort(); } catch {}
-    }
-    player.pause();
-    active = false;
+  function finishCall(statusMessage) {
+    callEpoch++;
+    stopRecognition();
+    interruptAudio();
+    stopTimer();
+    callActive = false;
     busy = false;
+    liveEl.textContent = "";
     callBtn.hidden = false;
     endBtn.hidden = true;
+    phoneInput.disabled = false;
     setControls(false);
-    micBtn.classList.remove("listening");
-    micBtn.textContent = "Gapirish (mikrofon)";
-    statusEl.textContent = "Qo‘ng‘iroq yakunlandi.";
+    setState("", statusMessage);
     if (sessionId) {
       fetch("/api/reset", {
         method: "POST",
@@ -166,14 +437,17 @@
     }
   }
 
-  async function sendText(text) {
+  async function sendText(text, epoch = callEpoch) {
     const clean = text.trim();
-    if (!clean || busy || !active) return;
+    if (!clean || busy || !callActive || epoch !== callEpoch) return;
+    stopRecognition();
+    interruptAudio();
     busy = true;
-    setControls(true);
-    addMsg(clean, "user");
+    liveEl.textContent = "";
     textInput.value = "";
-    statusEl.textContent = "AI o‘ylamoqda...";
+    setControls(true);
+    setState("thinking", "AI o‘ylamoqda...");
+    addMsg(clean, "user");
 
     try {
       const res = await fetch("/api/chat", {
@@ -186,14 +460,18 @@
         }),
       });
       const data = await res.json();
+      if (!callActive || epoch !== callEpoch) return;
+
       if (!res.ok) {
         addMsg("Xatolik: " + (data.error || "noma'lum"), "sys");
-        statusEl.textContent = "Xatolik yuz berdi.";
+        busy = false;
+        setControls(true);
+        setState("", "Xatolik yuz berdi.");
+        scheduleListen(epoch, 600);
         return;
       }
-      addMsg(data.reply, "ai");
-      playAudio(data.audio_b64);
 
+      addMsg(data.reply, "ai");
       if (data.order) {
         oFrom.textContent = data.order.from_address || "—";
         oTo.textContent = data.order.to_address || "—";
@@ -202,50 +480,55 @@
       if (data.telegram_note) {
         addMsg(data.telegram_note, "sys");
       }
-      statusEl.textContent = data.status === "confirmed"
-        ? "Buyurtma yakunlandi. Yangi sinov uchun «Tugatish»ni bosing."
-        : "Davom eting: gapiring yoki yozing.";
-    } catch {
-      addMsg("Serverga ulanib bo‘lmadi.", "sys");
-    } finally {
+
       busy = false;
-      setControls(active);
-    }
-  }
+      setControls(true);
+      await playAudioAndWait(data.audio_b64, epoch);
+      if (!callActive || epoch !== callEpoch) return;
 
-  function startMic() {
-    if (!SR) {
-      statusEl.textContent = "Bu brauzer mikrofon tanishni qo‘llamaydi. Google Chrome ishlating yoki pastga yozing.";
-      return;
+      if (data.status === "confirmed") {
+        finishCall("Buyurtma qabul qilindi va yakunlandi.");
+      } else if (data.status === "cancel") {
+        finishCall("Buyurtma bekor qilindi.");
+      } else if (data.status === "handoff") {
+        finishCall("Jonli dispetcherga uzatildi.");
+      } else if (micBlocked) {
+        setState("", "Pastga yozib davom eting yoki mikrofonni yoqing.");
+      } else {
+        scheduleListen(epoch, 320);
+      }
+    } catch {
+      if (callActive && epoch === callEpoch) {
+        busy = false;
+        setControls(true);
+        addMsg("Serverga ulanib bo‘lmadi.", "sys");
+        setState("", "Aloqa xatosi.");
+        scheduleListen(epoch, 1000);
+      }
     }
-    player.pause();
-    recognition = new SR();
-    recognition.lang = "uz-UZ";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => {
-      micBtn.classList.add("listening");
-      micBtn.textContent = "Eshitmoqdaman... gapiring";
-      statusEl.textContent = "Ovoz yozilmoqda...";
-    };
-    recognition.onresult = (e) => {
-      const heard = e.results[0][0].transcript;
-      sendText(heard);
-    };
-    recognition.onerror = (e) => {
-      statusEl.textContent = "Mikrofon xatosi: " + e.error + ". Qayta urinib ko‘ring yoki matn yozing.";
-    };
-    recognition.onend = () => {
-      micBtn.classList.remove("listening");
-      micBtn.textContent = "Gapirish (mikrofon)";
-    };
-    recognition.start();
   }
 
   callBtn.addEventListener("click", startCall);
-  endBtn.addEventListener("click", endCall);
-  micBtn.addEventListener("click", startMic);
+  endBtn.addEventListener("click", () => finishCall("Qo‘ng‘iroq yakunlandi."));
+  micBtn.addEventListener("click", () => {
+    if (!callActive || busy) return;
+    if (aiSpeaking) {
+      interruptAudio();
+      micBlocked = false;
+      scheduleListen(callEpoch, 120);
+      return;
+    }
+    if (listening && lastInterim.trim().length >= 1) {
+      const textToSend = lastInterim.trim();
+      lastInterim = "";
+      liveEl.textContent = "";
+      stopRecognition();
+      sendText(textToSend, callEpoch);
+      return;
+    }
+    micBlocked = false;
+    startListening(callEpoch);
+  });
   sendBtn.addEventListener("click", () => sendText(textInput.value));
   textInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") sendText(textInput.value);
