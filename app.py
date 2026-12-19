@@ -17,10 +17,12 @@ BASE_DIR = Path(__file__).resolve().parent
 UZ_TZ = timezone(timedelta(hours=5))
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 TTS_VOICE = os.getenv("TTS_VOICE", "uz-UZ-MadinaNeural").strip()
+TTS_RATE = os.getenv("TTS_RATE", "+10%").strip()
+TTS_PITCH = os.getenv("TTS_PITCH", "+0Hz").strip()
 
 GREETING_TEXT = (
     "Assalomu alaykum! Aladdin Taxi 1424. "
@@ -28,17 +30,42 @@ GREETING_TEXT = (
     "Qayerdan qayerga borasiz?"
 )
 
+CONFIRM_REPLY = "Buyurtmangiz qabul qilindi. Yaqin orada haydovchi bog'lanadi."
+
+SHORT_CONFIRMS = {
+    "ha", "xa", "haa", "xaa", "ho", "xop", "xo'p", "hop", "ho'p",
+    "mayli", "boladi", "bo'ladi", "boldi", "bo'ldi",
+    "tasdiqlayman", "tasdiq", "tasdiqlang",
+    "yubor", "yuboring", "yuboravering",
+    "jonat", "jo'nat", "jonating", "jo'nating", "jonatavering", "jo'natavering",
+    "togri", "to'g'ri", "tugri", "shunday", "xuddi shunday", "huddi shunday",
+    "albatta", "ok", "okey", "da", "yes",
+    "ha albatta", "xa albatta", "ha mayli", "xa mayli",
+    "ha boladi", "ha bo'ladi", "xa boladi", "xa bo'ladi",
+    "ha togri", "ha to'g'ri", "xa togri", "xa to'g'ri",
+    "ha tasdiqlayman", "xa tasdiqlayman", "ha yubor", "ha yuboring",
+    "ha shunday", "xa shunday", "ha aka", "ha opa", "xa aka", "xa opa",
+    "ha xop", "ha xo'p", "boldi yubor", "bo'ldi yubor",
+    "boldi yuboring", "bo'ldi yuboring", "gap yoq", "gap yo'q",
+}
+
+NEGATION_WORDS = {
+    "yoq", "yo'q", "yuq", "emas", "bekor", "kerakmas",
+    "toxtang", "to'xtang", "toxta", "to'xta",
+    "kut", "kuting", "boshqa", "ozgartir", "o'zgartir", "lekin", "ammo",
+}
+
 SYSTEM_PROMPT = """
 Sen Qiziriq tumanidagi "Aladdin Taxi 1424" xizmatining ovozli AI operatorisan.
 Sen mijozga allaqachon salom berib, "Qayerdan qayerga borasiz?" deb so'rab bo'lgansan.
 
 Qoidalar:
-1. Faqat qisqa, tabiiy va xushmuomala o'zbek tilida javob ber (1-2 qisqa gap, dispetcher kabi).
+1. Faqat qisqa, tabiiy va xushmuomala o'zbek tilida javob ber (1-2 qisqa gap, jonli dispetcher kabi).
 2. Mijozdan asosiy 2 narsani aniqla: qayerdan (from_address) va qayerga (to_address). Kerak bo'lsa izoh/necha kishi ekanini (note) ol.
-3. Mikrofon matni ba'zan xato eshitishi mumkin. Agar Qiziriq mo'ljallariga o'xshasa (masalan: Dehqon bozori, markaziy shifoxona, hokimiyat, avtovokzal, maktab, mahalla), mantiqan to'g'rilab tushun, lekin o'zingdan manzil to'qima.
+3. Mikrofon matni ba'zan xato eshitishi mumkin. Qiziriq mo'ljallariga o'xshasa (Dehqon bozori, markaziy shifoxona, hokimiyat, avtovokzal, restoranlar, maktab, mahalla), mantiqan to'g'ri tushun, lekin o'zingdan manzil to'qima.
 4. Qayerdan va qayerga aniq bo'lsa, darhol qisqa tasdiqlash so'ra va status="ready_to_confirm" qil.
-   Masalan: "Demak, Dehqon bozoridan Markaziy shifoxonaga. Buyurtmani tasdiqlaymi?"
-5. Mijoz "ha", "bo'ladi", "tasdiqlayman", "yubor", "mayli", "xo'p" kabi rozilik bersa, status="confirmed" qil va: "Buyurtmangiz qabul qilindi, yaqin orada haydovchi bog'lanadi!" deb javob ber.
+   Masalan: "Demak, Dehqon bozoridan Lochin restoraniga. Tasdiqlaymi?"
+5. Agar "tasdiqlash kutilmoqda: HA" bo'lsa va mijoz "ha", "xa", "xo'p", "mayli", "bo'ladi", "to'g'ri", "yuboring", "tasdiqlayman", "ok" kabi rozilik bersa (hatto bitta "ha" so'zining o'zi bo'lsa ham), DARHOL status="confirmed" qil va: "Buyurtmangiz qabul qilindi. Yaqin orada haydovchi bog'lanadi." deb javob ber.
 6. Agar mijoz "operator", "jonli odam", "admin" bilan gaplashmoqchi bo'lsa yoki 2 marta manzilni tushunib bo'lmasa, status="handoff" qil.
 7. Mijoz fikridan qaytsa, status="cancel" qil.
 
@@ -66,6 +93,47 @@ class ChatReq(BaseModel):
     phone: str = "+998 90 000 00 00"
 
 
+def normalize_uz(text: str) -> str:
+    t = text.lower().strip()
+    for ch in ("‘", "’", "ʻ", "`", "ʼ"):
+        t = t.replace(ch, "'")
+    t = re.sub(r"[^\w\s']", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def is_quick_confirm(text: str) -> bool:
+    norm = normalize_uz(text)
+    if not norm:
+        return False
+    if norm in ("gap yo'q", "gap yoq"):
+        return True
+    words = norm.split()
+    if any(w in NEGATION_WORDS for w in words):
+        return False
+    if norm in SHORT_CONFIRMS:
+        return True
+    if len(words) <= 3 and words[0] in ("ha", "xa", "xop", "xo'p", "hop", "ho'p", "mayli", "ok"):
+        return True
+    return False
+
+
+def prepare_tts_text(text: str) -> str:
+    """TTS o'zbekcha talaffuzini to'g'rilash uchun matnni tayyorlaydi."""
+    t = text
+    for ch in ("‘", "’", "ʻ", "`", "ʼ"):
+        t = t.replace(ch, "'")
+    t = re.sub(
+        r"\baladdin\s+ta[xk]si\s+1424\b",
+        "Aladdin taksi, o'n to'rt, yigirma to'rt",
+        t,
+        flags=re.I,
+    )
+    t = re.sub(r"\baladdin\s+taxi\b", "Aladdin taksi", t, flags=re.I)
+    t = re.sub(r"\btaxi\b", "taksi", t, flags=re.I)
+    t = re.sub(r"\b14\s*[-–—]?\s*24\b", "o'n to'rt, yigirma to'rt", t)
+    return t
+
+
 def cleanup_sessions() -> None:
     if len(sessions) <= 100:
         return
@@ -80,6 +148,7 @@ def get_session(session_id: str) -> dict:
         sessions[session_id] = {
             "history": [],
             "order": {"from_address": None, "to_address": None, "note": None},
+            "awaiting_confirm": False,
             "sent": False,
             "handoff_sent": False,
             "updated_at": time.time(),
@@ -89,11 +158,16 @@ def get_session(session_id: str) -> dict:
 
 
 async def synthesize_uz(text: str) -> str:
-    """edge-tts orqali MP3 ovozni base64 shaklida qaytaradi."""
     if not text:
         return ""
+    tts_text = prepare_tts_text(text)
     try:
-        comm = edge_tts.Communicate(text=text, voice=TTS_VOICE)
+        comm = edge_tts.Communicate(
+            text=tts_text,
+            voice=TTS_VOICE,
+            rate=TTS_RATE,
+            pitch=TTS_PITCH,
+        )
         buf = bytearray()
         async for chunk in comm.stream():
             if chunk["type"] == "audio":
@@ -103,16 +177,24 @@ async def synthesize_uz(text: str) -> str:
         return ""
 
 
-async def call_gemini(history: list[dict]) -> dict:
+async def call_gemini(history: list[dict], order: dict, awaiting_confirm: bool) -> dict:
     if not GEMINI_API_KEY:
         raise RuntimeError("Serverda GEMINI_API_KEY sozlanmagan.")
+
+    state_hint = (
+        f"\n\nHozirgi buyurtma holati:\n"
+        f"- from_address: {order['from_address'] or 'hali yoq'}\n"
+        f"- to_address: {order['to_address'] or 'hali yoq'}\n"
+        f"- note: {order['note'] or 'yoq'}\n"
+        f"- tasdiqlash kutilmoqda: {'HA' if awaiting_confirm else 'YOQ'}"
+    )
 
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{GEMINI_MODEL}:generateContent"
     )
     payload = {
-        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT + state_hint}]},
         "contents": history,
         "generationConfig": {
             "temperature": 0.2,
@@ -184,32 +266,60 @@ async def chat(req: ChatReq):
         return JSONResponse({"error": "Matn bo‘sh."}, status_code=400)
 
     sess = get_session(req.session_id)
-    sess["history"].append({"role": "user", "parts": [{"text": user_text}]})
-    if len(sess["history"]) > 16:
-        sess["history"] = sess["history"][-16:]
-        while sess["history"] and sess["history"][0]["role"] != "user":
-            sess["history"].pop(0)
+    order = sess["order"]
+    ready_order = bool(order["from_address"] and order["to_address"])
 
-    try:
-        ai = await call_gemini(sess["history"])
-    except Exception as exc:
-        if sess["history"] and sess["history"][-1]["role"] == "user":
-            sess["history"].pop()
-        return JSONResponse({"error": str(exc)}, status_code=500)
+    # Mijoz tasdiqlash bosqichida oddiy "ha" / "xo'p" / "mayli" desa — darhol qabul qilamiz
+    if sess["awaiting_confirm"] and ready_order and not sess["sent"] and is_quick_confirm(user_text):
+        ai = {
+            "reply": CONFIRM_REPLY,
+            "status": "confirmed",
+            "from_address": order["from_address"],
+            "to_address": order["to_address"],
+            "note": order["note"],
+        }
+        sess["history"].append({"role": "user", "parts": [{"text": user_text}]})
+        sess["history"].append(
+            {"role": "model", "parts": [{"text": json.dumps(ai, ensure_ascii=False)}]}
+        )
+        sess["awaiting_confirm"] = False
+    else:
+        sess["history"].append({"role": "user", "parts": [{"text": user_text}]})
+        if len(sess["history"]) > 16:
+            sess["history"] = sess["history"][-16:]
+            while sess["history"] and sess["history"][0]["role"] != "user":
+                sess["history"].pop(0)
 
-    sess["history"].append(
-        {"role": "model", "parts": [{"text": json.dumps(ai, ensure_ascii=False)}]}
-    )
+        try:
+            ai = await call_gemini(sess["history"], order, sess["awaiting_confirm"])
+        except Exception as exc:
+            if sess["history"] and sess["history"][-1]["role"] == "user":
+                sess["history"].pop()
+            return JSONResponse({"error": str(exc)}, status_code=500)
 
-    for field in ("from_address", "to_address", "note"):
-        val = ai.get(field)
-        if val and str(val).strip().lower() not in ("null", "none", ""):
-            sess["order"][field] = str(val).strip()
+        sess["history"].append(
+            {"role": "model", "parts": [{"text": json.dumps(ai, ensure_ascii=False)}]}
+        )
+
+        for field in ("from_address", "to_address", "note"):
+            val = ai.get(field)
+            if val and str(val).strip().lower() not in ("null", "none", ""):
+                order[field] = str(val).strip()
+
+        reply_norm = normalize_uz(ai["reply"])
+        if ai["status"] in ("confirmed", "cancel", "handoff"):
+            sess["awaiting_confirm"] = False
+        elif ai["status"] == "ready_to_confirm" or (
+            order["from_address"]
+            and order["to_address"]
+            and not sess["sent"]
+            and any(k in reply_norm for k in ("tasdiqlay", "to'g'rimi", "yuboraymi", "jo'nataymi", "qabul qilaymi"))
+        ):
+            sess["awaiting_confirm"] = True
 
     telegram_sent = False
     telegram_note = ""
     now_str = datetime.now(UZ_TZ).strftime("%d.%m.%Y %H:%M")
-    order = sess["order"]
 
     if (
         ai["status"] == "confirmed"
