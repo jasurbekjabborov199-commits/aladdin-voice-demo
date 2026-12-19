@@ -16,13 +16,25 @@ from pydantic import BaseModel
 BASE_DIR = Path(__file__).resolve().parent
 UZ_TZ = timezone(timedelta(hours=5))
 
+
+def _fix_prosody(val: str, unit: str, default: str) -> str:
+    v = (val or "").strip()
+    if not v:
+        return default
+    m = re.fullmatch(rf"([+-]?)(\d+){re.escape(unit)}", v, flags=re.I)
+    if not m:
+        return default
+    sign = m.group(1) or "+"
+    return f"{sign}{m.group(2)}{unit}"
+
+
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-TTS_VOICE = os.getenv("TTS_VOICE", "uz-UZ-MadinaNeural").strip()
-TTS_RATE = os.getenv("TTS_RATE", "+10%").strip()
-TTS_PITCH = os.getenv("TTS_PITCH", "+0Hz").strip()
+TTS_VOICE = os.getenv("TTS_VOICE", "uz-UZ-MadinaNeural").strip() or "uz-UZ-MadinaNeural"
+TTS_RATE = _fix_prosody(os.getenv("TTS_RATE", "+4%"), "%", "+4%")
+TTS_PITCH = _fix_prosody(os.getenv("TTS_PITCH", "+2Hz"), "Hz", "+2Hz")
 
 GREETING_TEXT = (
     "Assalomu alaykum! Aladdin Taxi 1424. "
@@ -56,18 +68,19 @@ NEGATION_WORDS = {
 }
 
 SYSTEM_PROMPT = """
-Sen Qiziriq tumanidagi "Aladdin Taxi 1424" xizmatining ovozli AI operatorisan.
+Sen Qiziriq tumanidagi "Aladdin Taxi 1424" xizmatining ovozli AI ayol operatorisan.
 Sen mijozga allaqachon salom berib, "Qayerdan qayerga borasiz?" deb so'rab bo'lgansan.
 
 Qoidalar:
-1. Faqat qisqa, tabiiy va xushmuomala o'zbek tilida javob ber (1-2 qisqa gap, jonli dispetcher kabi).
-2. Mijozdan asosiy 2 narsani aniqla: qayerdan (from_address) va qayerga (to_address). Kerak bo'lsa izoh/necha kishi ekanini (note) ol.
-3. Mikrofon matni ba'zan xato eshitishi mumkin. Qiziriq mo'ljallariga o'xshasa (Dehqon bozori, markaziy shifoxona, hokimiyat, avtovokzal, restoranlar, maktab, mahalla), mantiqan to'g'ri tushun, lekin o'zingdan manzil to'qima.
-4. Qayerdan va qayerga aniq bo'lsa, darhol qisqa tasdiqlash so'ra va status="ready_to_confirm" qil.
-   Masalan: "Demak, Dehqon bozoridan Lochin restoraniga. Tasdiqlaymi?"
-5. Agar "tasdiqlash kutilmoqda: HA" bo'lsa va mijoz "ha", "xa", "xo'p", "mayli", "bo'ladi", "to'g'ri", "yuboring", "tasdiqlayman", "ok" kabi rozilik bersa (hatto bitta "ha" so'zining o'zi bo'lsa ham), DARHOL status="confirmed" qil va: "Buyurtmangiz qabul qilindi. Yaqin orada haydovchi bog'lanadi." deb javob ber.
-6. Agar mijoz "operator", "jonli odam", "admin" bilan gaplashmoqchi bo'lsa yoki 2 marta manzilni tushunib bo'lmasa, status="handoff" qil.
-7. Mijoz fikridan qaytsa, status="cancel" qil.
+1. Faqat qisqa, iliq, tabiiy va xushmuomala o'zbek tilida javob ber (1-2 qisqa gap, jonli dispetcher kabi).
+2. Javobing to'g'ridan-to'g'ri ovozda o'qiladi: emoji, qisqartma (ko'ch., m-n, MFY, t-ni) va uzun murakkab gap ishlatma.
+3. Mijozdan asosiy 2 narsani aniqla: qayerdan (from_address) va qayerga (to_address). Kerak bo'lsa izoh/necha kishi ekanini (note) ol.
+4. Mikrofon matni ba'zan xato eshitishi mumkin. Qiziriq mo'ljallariga o'xshasa (Dehqon bozori, markaziy shifoxona, hokimiyat, avtovokzal, restoranlar, maktab, mahalla), mantiqan to'g'ri tushun, lekin o'zingdan manzil to'qima.
+5. Qayerdan va qayerga aniq bo'lsa, darhol qisqa tasdiqlash so'ra va status="ready_to_confirm" qil.
+   Masalan: "Demak, Dehqon bozoridan Lochin restoraniga. Buyurtmani tasdiqlaymi?"
+6. Agar "tasdiqlash kutilmoqda: HA" bo'lsa va mijoz "ha", "xa", "xo'p", "mayli", "bo'ladi", "to'g'ri", "yuboring", "tasdiqlayman", "ok" kabi rozilik bersa (hatto bitta "ha" so'zining o'zi bo'lsa ham), DARHOL status="confirmed" qil va: "Buyurtmangiz qabul qilindi. Yaqin orada haydovchi bog'lanadi." deb javob ber.
+7. Agar mijoz "operator", "jonli odam", "admin" bilan gaplashmoqchi bo'lsa yoki 2 marta manzilni tushunib bo'lmasa, status="handoff" qil.
+8. Mijoz fikridan qaytsa, status="cancel" qil.
 
 Har doim FAQAT quyidagi JSON formatida javob qaytar:
 {
@@ -118,7 +131,7 @@ def is_quick_confirm(text: str) -> bool:
 
 
 def prepare_tts_text(text: str) -> str:
-    """TTS o'zbekcha talaffuzini to'g'rilash uchun matnni tayyorlaydi."""
+    """TTS o'zbekcha talaffuzi va pauzalarini tabiiyroq qiladi."""
     t = text
     for ch in ("‘", "’", "ʻ", "`", "ʼ"):
         t = t.replace(ch, "'")
@@ -131,7 +144,14 @@ def prepare_tts_text(text: str) -> str:
     t = re.sub(r"\baladdin\s+taxi\b", "Aladdin taksi", t, flags=re.I)
     t = re.sub(r"\btaxi\b", "taksi", t, flags=re.I)
     t = re.sub(r"\b14\s*[-–—]?\s*24\b", "o'n to'rt, yigirma to'rt", t)
-    return t
+    t = re.sub(r"\bko'ch\.(?!\w)", "ko'chasi", t, flags=re.I)
+    t = re.sub(r"\bm-n\b", "mikrorayon", t, flags=re.I)
+    t = re.sub(r"\bt-ni\b", "tumani", t, flags=re.I)
+    t = re.sub(r"\bmfy\b", "mahallasi", t, flags=re.I)
+    t = re.sub(r"[^\w\s.,?!'\-]", " ", t)
+    t = t.replace("_", " ")
+    t = re.sub(r"\s+([.,?!])", r"\1", t)
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def cleanup_sessions() -> None:
@@ -175,6 +195,18 @@ async def synthesize_uz(text: str) -> str:
         return base64.b64encode(bytes(buf)).decode("ascii")
     except Exception:
         return ""
+
+
+async def audio_from_file_or_tts(text: str, filename: str | None = None) -> str:
+    """Agar GitHub'ga greeting.mp3 yoki confirmed.mp3 yuklangan bo'lsa, o'shani qo'yadi."""
+    if filename:
+        path = BASE_DIR / filename
+        if path.is_file():
+            try:
+                return base64.b64encode(path.read_bytes()).decode("ascii")
+            except Exception:
+                pass
+    return await synthesize_uz(text)
 
 
 async def call_gemini(history: list[dict], order: dict, awaiting_confirm: bool) -> dict:
@@ -249,7 +281,7 @@ async def index():
 async def start_call(req: StartReq):
     sessions.pop(req.session_id, None)
     get_session(req.session_id)
-    audio_b64 = await synthesize_uz(GREETING_TEXT)
+    audio_b64 = await audio_from_file_or_tts(GREETING_TEXT, "greeting.mp3")
     return {"reply": GREETING_TEXT, "audio_b64": audio_b64}
 
 
@@ -269,7 +301,6 @@ async def chat(req: ChatReq):
     order = sess["order"]
     ready_order = bool(order["from_address"] and order["to_address"])
 
-    # Mijoz tasdiqlash bosqichida oddiy "ha" / "xo'p" / "mayli" desa — darhol qabul qilamiz
     if sess["awaiting_confirm"] and ready_order and not sess["sent"] and is_quick_confirm(user_text):
         ai = {
             "reply": CONFIRM_REPLY,
@@ -352,7 +383,12 @@ async def chat(req: ChatReq):
         _, telegram_note = await send_telegram(msg)
         sess["handoff_sent"] = True
 
-    audio_b64 = await synthesize_uz(ai["reply"])
+    if ai["status"] == "confirmed" and (BASE_DIR / "confirmed.mp3").is_file():
+        ai["reply"] = CONFIRM_REPLY
+        audio_b64 = await audio_from_file_or_tts(ai["reply"], "confirmed.mp3")
+    else:
+        audio_b64 = await synthesize_uz(ai["reply"])
+
     return {
         "reply": ai["reply"],
         "status": ai["status"],
